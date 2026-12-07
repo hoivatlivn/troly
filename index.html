@@ -1,0 +1,101 @@
+<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chatbot</title>
+<style>
+:root{--ink:#1d2b3a;--ac:#0f766e;--bg:#f3f6f6}
+*{box-sizing:border-box}
+body{margin:0;height:100vh;height:100dvh;display:flex;flex-direction:column;font:15px/1.55 system-ui,sans-serif;color:var(--ink);background:var(--bg)}
+#bar,#sub,#sub2{display:flex;gap:8px;overflow-x:auto;padding:10px;background:#fff;border-bottom:1px solid #dde5e5;white-space:nowrap}
+#sub{background:#eaf3f2;padding:8px 10px}
+#sub2{background:#dcebe9;padding:8px 10px}
+#sub[hidden],#sub2[hidden]{display:none}
+.c{flex:none;border:1px solid var(--ac);background:#fff;color:var(--ac);border-radius:18px;padding:7px 16px;font:inherit;font-weight:600;cursor:pointer}
+#sub .c,#sub2 .c{padding:5px 13px;font-weight:500;font-size:14px}
+.c[aria-pressed=true]{background:var(--ac);color:#fff}
+#log{flex:1;overflow:auto;padding:14px;background:url(logo.png) no-repeat center 45%/min(70%,340px) auto}
+.m{max-width:85%;padding:9px 13px;border-radius:12px;margin:6px 0;white-space:pre-wrap;background:#fff;border:1px solid #dde5e5}
+.u{background:var(--ac);color:#fff;border-color:var(--ac);margin-left:auto}
+.m a{color:#0b5cad;text-decoration:underline;word-break:break-all}
+.o{border:1px solid var(--ac);background:#fff;color:var(--ac);border-radius:16px;padding:4px 12px;margin:4px 4px 0 0;font:inherit;cursor:pointer;text-align:left}
+button:focus-visible,input:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+form{display:flex;gap:8px;padding:10px;background:#fff;border-top:1px solid #dde5e5}
+input{flex:1;padding:10px;border:1px solid #bcc9c9;border-radius:10px;font:inherit}
+.s{background:var(--ac);color:#fff;border:0;border-radius:10px;padding:0 18px;font:inherit;cursor:pointer}
+</style></head><body>
+<div id="bar" role="group" aria-label="Chọn lĩnh vực">Đang tải lĩnh vực...</div>
+<div id="sub" role="group" aria-label="Chọn kỳ thi" hidden></div>
+<div id="sub2" role="group" aria-label="Chọn nhóm thi" hidden></div>
+<div id="log"></div>
+<form id="f"><input id="i" placeholder="Nhập câu hỏi của bạn" autocomplete="off"><button class="s">Gửi</button></form>
+<script>
+// >>> THAY bằng URL triển khai Apps Script của bạn (kết thúc bằng /exec) <<<
+const API_URL='https://script.google.com/macros/s/AKfycbyAAct5xproQmIZHY93WqHNAJRtOlMO1gS_jbq1ws_7Sq9oE7oOcqy2veghy_pq-H1C/exec';
+
+// Gọi hàm công khai của Apps Script. Dùng text/plain để tránh preflight CORS.
+function api(fn,...args){
+ return fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({fn,args})})
+  .then(r=>r.json()).then(j=>{if(!j.ok)throw new Error(j.error||'Lỗi');return j.data})}
+const L=document.getElementById('log'),B=document.getElementById('bar'),S=document.getElementById('sub'),S2=document.getElementById('sub2'),F=document.getElementById('f'),I=document.getElementById('i');
+let topic='',k='',n='',last='',seq=0,M={lv:8,kt:8,nh:8,q:5};
+function add(c,cls){const d=document.createElement('div');d.className='m '+(cls||'');typeof c==='string'?d.textContent=c:d.append(c);L.append(d);L.scrollTop=L.scrollHeight;return d}
+function btn(t,fn){const b=document.createElement('button');b.type='button';b.className='o';b.textContent=t;b.onclick=fn;return b}
+function chip(t,on,fn){const b=document.createElement('button');b.type='button';b.className='c';b.textContent=t;b.setAttribute('aria-pressed',on);b.onclick=()=>fn(b);return b}
+function press(box,el){box.querySelectorAll('.c').forEach(x=>x.setAttribute('aria-pressed',x===el))}
+function fill(box,items,max,mk,first){
+ box.textContent='';if(first)box.append(first);
+ const shown=max>0?items.slice(0,max):items;shown.forEach(x=>box.append(mk(x)));
+ if(items.length>shown.length){const more=chip('Xem thêm ▾',false,()=>{more.remove();items.slice(shown.length).forEach(x=>box.append(mk(x)))});box.append(more)}}
+function reset(box){box.hidden=true;box.textContent=''}
+function label(){return [topic,k,n].filter(Boolean).join(' - ')}
+function ph(){I.placeholder=label()?'Hỏi về '+label()+'...':'Nhập câu hỏi của bạn'}
+function samples(){
+ const my=++seq;
+ api('samples',topic,k,n).then(l=>{
+  if(my!==seq)return; // bỏ kết quả cũ nếu khách đã bấm mục khác
+  if(!l.length)return add('Mục '+label()+' đang được cập nhật. Bạn cứ gõ câu hỏi, nhân viên sẽ phản hồi sớm.');
+  const w=document.createElement('div');w.append('Một số câu hỏi thường gặp về '+label()+':');w.append(document.createElement('br'));
+  l.forEach(x=>w.append(btn(x.q,()=>{last=x.q;add(x.q,'u');answer(x.a,x.id)})));add(w)
+ }).catch(()=>add('Không tải được câu hỏi gợi ý, vui lòng thử lại.'))}
+function setK(x,el){
+ k=x?x.k:'';n='';press(S,el);reset(S2);ph();
+ if(x&&x.n.length){
+  fill(S2,x.n,M.nh,name=>chip(name,false,b=>{n=name;press(S2,b);ph();samples()}),chip('Tất cả nhóm',false,b=>{n='';press(S2,b);ph();samples()}));S2.hidden=false;
+  return add('Bạn thuộc nhóm nào trong '+label()+'?')}
+ samples()}
+function setTopic(t,el){
+ topic=t;k='';n='';press(B,el);reset(S);reset(S2);ph();
+ if(!t)return add('Bạn có thể hỏi về bất kỳ lĩnh vực nào.');
+ api('tree',t).then(tr=>{
+  if(topic!==t)return;
+  if(tr.length){fill(S,tr,M.kt,x=>chip(x.k,false,b=>setK(x,b)),chip('Tất cả',true,b=>setK(null,b)));S.hidden=false}
+  samples()
+ }).catch(()=>add('Không tải được danh mục, vui lòng thử lại.'))}
+add('Xin chào! Hãy chọn lĩnh vực ở phía trên hoặc gõ câu hỏi của bạn.');
+api('menu').then(m=>{M=m.max;
+  if(m.name)document.title=m.name;
+  fill(B,m.topics,M.lv,t=>chip(t,false,b=>setTopic(t,b)),chip('Tất cả',true,b=>setTopic('',b)));
+  if(!m.topics.length)add('Chưa có nội dung nào được xuất bản.')
+}).catch(()=>{B.textContent='Không tải được danh sách lĩnh vực, vui lòng tải lại trang.'});
+function linkify(box,text){ // biến đường link và email thành liên kết bấm được (chỉ http, https, mailto)
+ const re=/(https?:\/\/[^\s<>"']+|www\.[^\s<>"']+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+)/gi;let pos=0,m;
+ while((m=re.exec(text))){
+  let u=m[0],tail='';const t=u.match(/[.,;:!?)\]]+$/);if(t){tail=t[0];u=u.slice(0,-tail.length)}
+  box.append(text.slice(pos,m.index));
+  const a=document.createElement('a');a.textContent=u;
+  a.href=/^https?:/i.test(u)?u:(/^www\./i.test(u)?'https://'+u:'mailto:'+u);
+  a.target='_blank';a.rel='noopener noreferrer';box.append(a,tail);
+  pos=m.index+m[0].length}
+ box.append(text.slice(pos))}
+function answer(a,id){const w=document.createElement('div'),s=document.createElement('div');linkify(w,String(a));
+ const asked=last;let done=false;
+ const fb=ok=>{if(done)return;done=true;api('feedback',id,ok,asked).catch(()=>{});s.textContent='Cảm ơn phản hồi của bạn.'};
+ s.append(btn('Hữu ích',()=>fb(true)),btn('Chưa đúng',()=>fb(false)));w.append(s);add(w)}
+function show(r){
+ if(r.type==='answer')return answer(r.a,r.id);
+ if(r.type==='suggest'){const w=document.createElement('div');w.append('Có phải bạn muốn hỏi:');w.append(document.createElement('br'));r.list.forEach(x=>w.append(btn(x.q,()=>{last=x.q;add(x.q,'u');answer(x.a,x.id)})));return add(w)}
+ api('reportUnanswered',last,topic,k,n).catch(()=>{}); // ghi nhận câu chưa trả lời, không bắt khách chờ
+ const w=document.createElement('div'),c=document.createElement('input'),q=last;c.placeholder='SĐT hoặc email';c.style.cssText='width:100%;margin-top:6px';
+ w.append('Mình chưa có câu trả lời cho câu này. Để lại SĐT hoặc email, nhân viên sẽ liên hệ bạn.',c,btn('Gửi liên hệ',()=>{if(c.value.trim()){api('leaveContact',c.value,q).catch(()=>{});w.textContent='Đã nhận, chúng tôi sẽ liên hệ sớm.'}}));add(w)}
+F.onsubmit=e=>{e.preventDefault();const q=I.value.trim();if(!q)return;I.value='';last=q;add(q,'u');const w=add('...');
+ api('ask',q,topic,k,n).then(r=>{w.remove();show(r)}).catch(err=>{w.textContent=/bận/.test(err.message)?err.message:'Có lỗi xảy ra, vui lòng thử lại.'})};
+</script></body></html>
